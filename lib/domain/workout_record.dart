@@ -41,6 +41,9 @@ class WorkoutRecord {
   /// ランの平均ペース（秒/km）。ランの距離が無いときは null。
   double? get runPace => runDistance <= 0 ? null : runDuration.inMilliseconds / 1000 / (runDistance / 1000);
 
+  /// ウォークの平均ペース（秒/km）。ウォークの距離が無いときは null。
+  double? get walkPace => walkDistance <= 0 ? null : walkDuration.inMilliseconds / 1000 / (walkDistance / 1000);
+
   WorkoutRecord copyWith({int? id, bool? healthSynced}) => WorkoutRecord(
     id: id ?? this.id,
     startedAt: startedAt,

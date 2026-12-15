@@ -4,10 +4,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import '../app/providers.dart';
+import '../app/workout_session.dart';
 import '../domain/pace.dart';
 import '../domain/workout_record.dart';
 import 'menu_select_page.dart';
 import 'widgets/stat_tile.dart';
+import 'workout_page.dart';
 
 enum _Period { week, month }
 
@@ -24,6 +26,7 @@ class _HomePageState extends ConsumerState<HomePage> {
   @override
   Widget build(BuildContext context) {
     final workouts = ref.watch(workoutsProvider);
+    final session = ref.watch(workoutSessionProvider);
     final theme = Theme.of(context);
     return workouts.when(
       loading: () => const Center(child: CircularProgressIndicator()),
@@ -90,12 +93,24 @@ class _HomePageState extends ConsumerState<HomePage> {
               ),
             ),
             const SizedBox(height: 16),
-            FilledButton.icon(
-              style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(56)),
-              icon: const Icon(Icons.play_arrow),
-              label: const Text('メニューを選んではじめる'),
-              onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const MenuSelectPage())),
-            ),
+            // 記録は同時に 1 つしか持てない。記録中に新しいメニューを選べると、今の記録がどうなるか分からないため、
+            // 記録中は記録画面へ戻る入口に替え、そこで今の記録を終えてから次を始めてもらう。
+            if (session.isActive)
+              FilledButton.icon(
+                style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(56)),
+                icon: const Icon(Icons.directions_run),
+                label: Text(
+                  '${session.status == SessionStatus.paused ? '一時停止中' : '記録中'}の${session.menu?.name ?? ''}に戻る',
+                ),
+                onPressed: () => Navigator.of(context).push(WorkoutPage.route()),
+              )
+            else
+              FilledButton.icon(
+                style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(56)),
+                icon: const Icon(Icons.play_arrow),
+                label: const Text('メニューを選んではじめる'),
+                onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const MenuSelectPage())),
+              ),
           ],
         );
       },
