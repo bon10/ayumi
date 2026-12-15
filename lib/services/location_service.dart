@@ -65,6 +65,10 @@ class LocationService {
         longitude: pos.longitude,
         time: pos.timestamp,
         accuracy: pos.accuracy,
+        // geolocator は高度もその誤差も、得られないときは 0 を返す。標高 0 m の点と区別できないため、
+        // 誤差が 0 以下の点は高度が無いものとして扱う（iOS も誤差が 0 以下の高度は無効としている）。
+        altitude: pos.altitudeAccuracy > 0 ? pos.altitude : null,
+        altitudeAccuracy: pos.altitudeAccuracy > 0 ? pos.altitudeAccuracy : null,
       ),
     );
   }

@@ -6,6 +6,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:health/health.dart';
 
+import '../domain/workout_detail.dart';
 import '../domain/workout_record.dart';
 
 enum HealthWriteResult { written, notAuthorized, unavailable, failed }
@@ -47,6 +48,33 @@ class HealthService {
     } catch (e) {
       debugPrint('HealthService.requestAuthorization: $e');
       return false;
+    }
+  }
+
+  /// [start] から [end] までに記録された心拍を、古い順に返す。
+  ///
+  /// スマートウォッチなどが測ってヘルスケアに入れた心拍を、ワークアウトと同じ時間帯で読む。
+  /// ヘルスケアが使えないとき、または読み取りが許可されなかったときは null。
+  Future<List<HeartRateSample>?> readHeartRate(DateTime start, DateTime end) async {
+    await _configure();
+    if (!await isAvailable()) return null;
+    try {
+      final ok = await _health.requestAuthorization([HealthDataType.HEART_RATE], permissions: [HealthDataAccess.READ]);
+      if (!ok) return null;
+      final points = await _health.getHealthDataFromTypes(
+        types: [HealthDataType.HEART_RATE],
+        startTime: start,
+        endTime: end,
+      );
+      final samples = [
+        for (final p in points)
+          if (p.value is NumericHealthValue)
+            HeartRateSample(time: p.dateFrom, bpm: (p.value as NumericHealthValue).numericValue.toDouble()),
+      ]..sort((a, b) => a.time.compareTo(b.time));
+      return samples;
+    } catch (e) {
+      debugPrint('HealthService.readHeartRate: $e');
+      return null;
     }
   }
 

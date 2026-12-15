@@ -2,6 +2,7 @@ import 'package:ayumi/domain/menu_progress.dart';
 import 'package:ayumi/domain/pace.dart';
 import 'package:ayumi/domain/pace_monitor.dart';
 import 'package:ayumi/domain/training_menu.dart';
+import 'package:ayumi/domain/workout_detail.dart';
 import 'package:ayumi/domain/workout_record.dart';
 import 'package:ayumi/domain/workout_tracker.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -216,6 +217,111 @@ void main() {
       final m = totalsIn(records, month);
       expect(m.count, 3);
       expect(m.totalDistance, 6500);
+    });
+  });
+
+  group('詳細', () {
+    final start = DateTime(2026, 12, 15, 7);
+    const classifier = RunWalkClassifier(runThresholdSecPerKm: 570);
+
+    test('経路の点に動きと区切りを残し、一時停止のあとは区切りを変える', () {
+      final t = WorkoutTracker(classifier: classifier);
+      for (final p in _walkNorth(start: start, startLat: 35, speedMps: 3, seconds: 20)) {
+        t.addPoint(p);
+      }
+      t.breakSegment();
+      final later = start.add(const Duration(minutes: 1));
+      for (final p in _walkNorth(start: later, startLat: 35.01, speedMps: 1.3, seconds: 20)) {
+        t.addPoint(p);
+      }
+      expect(t.route.length, 42);
+      expect(t.route[20].state, MoveState.run);
+      expect(t.route[20].segment, 0);
+      expect(t.route.last.state, MoveState.walk);
+      expect(t.route.last.segment, 1);
+    });
+
+    test('推移は区切りで線を切り、動きが同じ間を 1 つの区間にまとめる', () {
+      final t = WorkoutTracker(classifier: classifier);
+      for (final p in _walkNorth(start: start, startLat: 35, speedMps: 3, seconds: 20)) {
+        t.addPoint(p);
+      }
+      t.breakSegment();
+      final later = start.add(const Duration(minutes: 1));
+      for (final p in _walkNorth(start: later, startLat: 35.01, speedMps: 1.3, seconds: 20)) {
+        t.addPoint(p);
+      }
+      final samples = buildTimeline(t.route, start: start);
+      expect(samples.first.offset, Duration.zero);
+      expect(samples.last.offset, const Duration(minutes: 1, seconds: 20));
+      expect(samples[20].speedMps, closeTo(3, 0.01));
+      expect(samples.last.speedMps, closeTo(1.3, 0.01));
+      expect(samples.last.segment, 1);
+
+      final spans = stateSpans(samples);
+      expect(spans.map((s) => s.state), [MoveState.run, MoveState.walk]);
+      expect(spans.first.to, const Duration(seconds: 20));
+      expect(spans.last.to, const Duration(minutes: 1, seconds: 20));
+    });
+
+    test('動きの無い古い記録は、速度から動きを決め直す', () {
+      final route = [
+        for (final p in _walkNorth(start: start, startLat: 35, speedMps: 3, seconds: 20)) RoutePoint(point: p, state: null),
+      ];
+      final samples = buildTimeline(route, start: start, classifier: classifier);
+      expect(samples.last.state, MoveState.run);
+      expect(buildTimeline(route, start: start).last.state, isNull);
+    });
+
+    test('区切りの残っていない古い記録でも、飛んだところで線を切る', () {
+      final jumped = start.add(const Duration(seconds: 11));
+      final route = [
+        for (final p in [
+          ..._walkNorth(start: start, startLat: 35, speedMps: 3, seconds: 10),
+          ..._walkNorth(start: jumped, startLat: 35 + 500 / _metersPerDegLat, speedMps: 1.3, seconds: 10),
+        ])
+          RoutePoint(point: p, state: null),
+      ];
+      final samples = buildTimeline(route, start: start);
+      expect(samples[10].segment, 0);
+      expect(samples[11].segment, 1);
+      expect(samples.map((s) => s.speedMps ?? 0).reduce((a, b) => a > b ? a : b), lessThan(4));
+    });
+
+    test('高低差は数 m の揺れを数えず、誤差の大きい点を使わない', () {
+      TimelineSample at(int sec, double? alt) => TimelineSample(
+        offset: Duration(seconds: sec),
+        speedMps: 2,
+        altitude: alt,
+        state: MoveState.run,
+        segment: 0,
+      );
+      // 10m 上って 6m 下る。途中の ±1m の揺れは数えない。
+      final samples = [at(0, 50), at(1, 51), at(2, 50), at(3, 55), at(4, 60), at(5, null), at(6, 59), at(7, 54)];
+      final e = elevationChange(samples)!;
+      expect(e.gain, 10);
+      expect(e.loss, 6);
+      expect(e.lowest, 50);
+      expect(e.highest, 60);
+      expect(elevationChange([at(0, null)]), isNull);
+
+      final route = [
+        RoutePoint(
+          point: TrackPoint(latitude: 35, longitude: 139, time: start, altitude: 40, altitudeAccuracy: 30),
+          state: MoveState.run,
+        ),
+      ];
+      expect(buildTimeline(route, start: start).single.altitude, isNull);
+    });
+
+    test('心拍は平均と最大を出す', () {
+      final s = HeartRateSummary.of([
+        HeartRateSample(time: start, bpm: 120),
+        HeartRateSample(time: start.add(const Duration(minutes: 1)), bpm: 150),
+      ])!;
+      expect(s.average, 135);
+      expect(s.max, 150);
+      expect(HeartRateSummary.of([]), isNull);
     });
   });
 }

@@ -6,6 +6,7 @@ import '../app/providers.dart';
 import '../domain/pace.dart';
 import '../domain/workout_record.dart';
 import 'widgets/stat_tile.dart';
+import 'workout_detail_page.dart';
 
 class HistoryPage extends ConsumerWidget {
   const HistoryPage({super.key});
@@ -90,13 +91,16 @@ class _WorkoutTile extends ConsumerWidget {
           child: Row(
             children: [
               Expanded(child: StatTile(label: '距離', value: '${formatKm(r.totalDistance)} km')),
-              Expanded(child: StatTile(label: 'ラン', value: formatKm(r.runDistance), color: runColor(context))),
-              Expanded(child: StatTile(label: 'ウォーク', value: formatKm(r.walkDistance), color: walkColor(context))),
-              Expanded(child: StatTile(label: 'ペース', value: formatPace(r.averagePace))),
+              Expanded(child: StatTile(label: 'ラン', value: '${formatKm(r.runDistance)} km', color: runColor(context))),
+              Expanded(
+                child: StatTile(label: 'ウォーク', value: '${formatKm(r.walkDistance)} km', color: walkColor(context)),
+              ),
+              Expanded(child: StatTile(label: '平均ペース', value: '${formatPace(r.averagePace)}/km')),
             ],
           ),
         ),
         trailing: r.healthSynced ? const Icon(Icons.favorite, size: 16) : null,
+        onTap: () => Navigator.of(context).push(WorkoutDetailPage.route(r)),
       ),
     );
   }

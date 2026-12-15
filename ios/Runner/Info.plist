@@ -26,6 +26,8 @@
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSHealthShareUsageDescription</key>
+	<string>記録の詳細に、スマートウォッチなどが測った心拍数を表示するために読み取ります</string>
 	<key>NSHealthUpdateUsageDescription</key>
 	<string>ランやウォークの記録をワークアウトとしてヘルスケアに保存します</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>

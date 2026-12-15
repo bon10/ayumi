@@ -10,6 +10,8 @@ class TrackPoint {
     required this.longitude,
     required this.time,
     this.accuracy = 0,
+    this.altitude,
+    this.altitudeAccuracy,
   });
 
   final double latitude;
@@ -18,6 +20,25 @@ class TrackPoint {
 
   /// 位置の誤差（m）。
   final double accuracy;
+
+  /// 高度（m）。端末が高度を返さなかったときは null。
+  final double? altitude;
+
+  /// 高度の誤差（m）。端末が返さなかったときは null。
+  final double? altitudeAccuracy;
+}
+
+/// 記録に残す経路の 1 点。
+class RoutePoint {
+  const RoutePoint({required this.point, required this.state, this.segment = 0});
+
+  final TrackPoint point;
+
+  /// この点を受け取った時点の動き。動きを残していなかった版で保存した記録では null。
+  final MoveState? state;
+
+  /// 一時停止などで測り直すたびに 1 つ増える番号。番号が変わる点の間は、つながっていない。
+  final int segment;
 }
 
 /// その瞬間の動き。
@@ -98,16 +119,18 @@ class WorkoutTracker {
   double? currentSpeed;
   MoveState currentState = MoveState.stopped;
 
-  final List<TrackPoint> route = [];
+  final List<RoutePoint> route = [];
 
   TrackPoint? _last;
   TrackPoint? _lastRejected;
   int _rejectedStreak = 0;
+  int _segment = 0;
   final List<({DateTime time, double distance})> _window = [];
   double _rawDistance = 0;
 
   /// 一時停止のあとなど、前の点とつなげずに次の点から測り直す。
   void breakSegment() {
+    if (_last != null) _segment++;
     _last = null;
     _lastRejected = null;
     _rejectedStreak = 0;
@@ -133,6 +156,7 @@ class WorkoutTracker {
     final last = _last;
     if (last == null) {
       _accept(p, 0);
+      _addToRoute(p);
       return true;
     }
     final dt = p.time.difference(last.time);
@@ -145,6 +169,7 @@ class WorkoutTracker {
 
     _accept(p, d);
     currentState = classifier.classify(currentSpeed);
+    _addToRoute(p);
     switch (currentState) {
       case MoveState.run:
         runDistance += d;
@@ -172,12 +197,14 @@ class WorkoutTracker {
     if (_rejectedStreak < relocateAfterPoints) return false;
     breakSegment();
     _accept(p, 0);
+    _addToRoute(p);
     return true;
   }
 
+  void _addToRoute(TrackPoint p) => route.add(RoutePoint(point: p, state: currentState, segment: _segment));
+
   void _accept(TrackPoint p, double d) {
     _last = p;
-    route.add(p);
     _rawDistance += d;
     _window.add((time: p.time, distance: _rawDistance));
     final cutoff = p.time.subtract(speedWindow);
