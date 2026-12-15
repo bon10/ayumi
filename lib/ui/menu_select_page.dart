@@ -26,31 +26,87 @@ class MenuSelectPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final menus = presetMenus();
+    // 似たメニューが縦に並ぶと違いを読み取りにくいため、種類ごとに見出しを付けてまとめる。
+    final groups = <_MenuKind, List<TrainingMenu>>{};
+    for (final menu in presetMenus()) {
+      groups.putIfAbsent(_MenuKind.of(menu), () => []).add(menu);
+    }
     return Scaffold(
       appBar: AppBar(title: const Text('メニューを選ぶ')),
       body: ListView(
-        padding: const EdgeInsets.only(bottom: 24),
+        padding: const EdgeInsets.fromLTRB(12, 0, 12, 24),
         children: [
-          for (final menu in menus)
-            _MenuTile(menu: menu, onTap: () => _start(context, ref, menu)),
-          const Divider(),
-          ListTile(
-            leading: const Icon(Icons.tune),
-            title: const Text('インターバルを自分で組む'),
-            subtitle: const Text('時間または距離で、ランとウォークの長さと回数を決める'),
-            onTap: () async {
-              final menu = await showModalBottomSheet<TrainingMenu>(
-                context: context,
-                isScrollControlled: true,
-                showDragHandle: true,
-                builder: (_) => const _CustomIntervalSheet(),
-              );
-              if (menu != null && context.mounted) await _start(context, ref, menu);
-            },
+          for (final MapEntry(key: kind, value: menus) in groups.entries) ...[
+            // フリーは 1 件だけで、見出しとメニュー名が同じ言葉になるため見出しを付けない。
+            if (kind == _MenuKind.free) const SizedBox(height: 12) else _GroupHeader(title: kind.label),
+            for (final menu in menus) _MenuTile(menu: menu, onTap: () => _start(context, ref, menu)),
+          ],
+          const _GroupHeader(title: '自分で組む'),
+          Card.outlined(
+            margin: const EdgeInsets.only(bottom: 8),
+            clipBehavior: Clip.antiAlias,
+            child: ListTile(
+              contentPadding: const EdgeInsets.fromLTRB(16, 4, 12, 4),
+              leading: const Icon(Icons.tune),
+              title: Text(
+                'インターバルを自分で組む',
+                style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600),
+              ),
+              subtitle: Text(
+                '時間または距離で、ランとウォークの長さと回数を決める',
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+              ),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () async {
+                final menu = await showModalBottomSheet<TrainingMenu>(
+                  context: context,
+                  isScrollControlled: true,
+                  showDragHandle: true,
+                  builder: (_) => const _CustomIntervalSheet(),
+                );
+                if (menu != null && context.mounted) await _start(context, ref, menu);
+              },
+            ),
           ),
         ],
       ),
+    );
+  }
+}
+
+enum _MenuKind {
+  free('フリー', Icons.all_inclusive),
+  timeInterval('時間で切り替えるインターバル', Icons.timer_outlined),
+  distanceInterval('距離で切り替えるインターバル', Icons.straighten),
+  lsd('LSD', Icons.timelapse);
+
+  const _MenuKind(this.label, this.icon);
+
+  final String label;
+  final IconData icon;
+
+  static _MenuKind of(TrainingMenu menu) => menu.isFree
+      ? free
+      : menu.segments.any((s) => s.label == 'LSD')
+      ? lsd
+      : menu.segments.any((s) => s.goal == SegmentGoal.distance)
+      ? distanceInterval
+      : timeInterval;
+}
+
+class _GroupHeader extends StatelessWidget {
+  const _GroupHeader({required this.title});
+
+  final String title;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 20, 4, 8),
+      child: Text(title, style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
     );
   }
 }
@@ -63,25 +119,33 @@ class _MenuTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final icon = menu.isFree
-        ? Icons.all_inclusive
-        : menu.segments.any((s) => s.label == 'LSD')
-        ? Icons.timelapse
-        : menu.segments.any((s) => s.goal == SegmentGoal.distance)
-        ? Icons.straighten
-        : Icons.timer_outlined;
+    final theme = Theme.of(context);
     final lsd = menu.segments.where((s) => s.paceRange != null).firstOrNull;
-    final detail = [
-      if (menu.description.isNotEmpty) menu.description,
-      if (lsd != null) '目標 ${formatPace(lsd.paceRange!.fastest)}〜${formatPace(lsd.paceRange!.slowest)}/km',
-    ].join('\n');
-    return ListTile(
-      leading: Icon(icon),
-      title: Text(menu.name),
-      subtitle: detail.isEmpty ? null : Text(detail),
-      isThreeLine: detail.contains('\n'),
-      trailing: const Icon(Icons.play_circle_outline),
-      onTap: onTap,
+    final muted = theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant);
+    return Card.filled(
+      margin: const EdgeInsets.only(bottom: 8),
+      clipBehavior: Clip.antiAlias,
+      child: ListTile(
+        contentPadding: const EdgeInsets.fromLTRB(16, 4, 12, 4),
+        leading: Icon(_MenuKind.of(menu).icon, color: theme.colorScheme.onSurfaceVariant),
+        title: Text(menu.name, style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600)),
+        subtitle: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (menu.description.isNotEmpty) Text(menu.description, style: muted),
+            if (lsd != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(
+                  '目標 ${formatPace(lsd.paceRange!.fastest)}〜${formatPace(lsd.paceRange!.slowest)}/km',
+                  style: theme.textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w600),
+                ),
+              ),
+          ],
+        ),
+        trailing: Icon(Icons.play_circle_fill, size: 32, color: theme.colorScheme.primary),
+        onTap: onTap,
+      ),
     );
   }
 }
