@@ -31,7 +31,8 @@ class WorkoutDetailPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final r = record;
     final route = ref.watch(_routeProvider(r.id!));
-    final heartRate = ref.watch(_heartRateProvider((start: r.startedAt, end: r.endedAt)));
+    final hrRange = (start: r.startedAt, end: r.endedAt);
+    final heartRate = ref.watch(_heartRateProvider(hrRange));
     final threshold = ref.watch(settingsProvider).value?.runThresholdSecPerKm;
     final timeline = route.value == null
         ? null
@@ -43,88 +44,124 @@ class WorkoutDetailPage extends ConsumerWidget {
     final elevation = timeline == null ? null : elevationChange(timeline);
     final hrSamples = heartRate.value;
     final hr = hrSamples == null ? null : HeartRateSummary.of(hrSamples);
+    final maxMinutes = _minutes(r.endedAt.difference(r.startedAt));
     final theme = Theme.of(context);
 
+    // 心拍は本アプリに保存せず、詳細を開くたびにヘルスケアから読む。スマートウォッチの心拍がヘルスケアに届くのは
+    // 記録を終えたあとになることがあるため、届いたあとに画面を開き直さなくても読み直せるようにする。
+    Future<void> reloadHeartRate() async {
+      ref.invalidate(_heartRateProvider(hrRange));
+      await ref.read(_heartRateProvider(hrRange).future);
+    }
+
     return Scaffold(
-      appBar: AppBar(title: Text(DateFormat('M/d（E） H:mm', 'ja').format(r.startedAt))),
+      appBar: AppBar(
+        title: Text(DateFormat('M/d（E） H:mm', 'ja').format(r.startedAt)),
+        actions: [
+          IconButton(
+            tooltip: '心拍を読み直す',
+            icon: const Icon(Icons.refresh),
+            onPressed: heartRate.isLoading ? null : reloadHeartRate,
+          ),
+        ],
+      ),
       body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            Text(r.menuName, style: theme.textTheme.titleMedium),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(
-                  child: StatTile(label: '距離', value: '${formatKm(r.totalDistance)} km', large: true),
+        child: RefreshIndicator(
+          onRefresh: reloadHeartRate,
+          child: ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+            children: [
+              _Panel(
+                title: r.menuName,
+                child: Column(
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: StatTile(label: '距離', value: '${formatKm(r.totalDistance)} km', large: true),
+                        ),
+                        Expanded(
+                          child: StatTile(label: '時間', value: formatDuration(r.activeDuration), large: true),
+                        ),
+                        Expanded(
+                          child: StatTile(label: '平均ペース', value: '${formatPace(r.averagePace)}/km', large: true),
+                        ),
+                      ],
+                    ),
+                    const Divider(height: 24),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: StatTile(
+                            label: '上り / 下り',
+                            value: elevation == null
+                                ? '--'
+                                : '↑${elevation.gain.round()} m / ↓${elevation.loss.round()} m',
+                          ),
+                        ),
+                        Expanded(
+                          child: StatTile(
+                            label: '心拍 平均 / 最大',
+                            value: hr == null ? '--' : '${hr.average.round()} / ${hr.max.round()} bpm',
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
                 ),
-                Expanded(
-                  child: StatTile(label: '時間', value: formatDuration(r.activeDuration), large: true),
-                ),
-                Expanded(
-                  child: StatTile(label: '平均ペース', value: '${formatPace(r.averagePace)}/km', large: true),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(
-                  child: StatTile(
-                    label: '上り / 下り',
-                    value: elevation == null ? '--' : '↑${elevation.gain.round()} m / ↓${elevation.loss.round()} m',
-                  ),
-                ),
-                Expanded(
-                  child: StatTile(
-                    label: '心拍 平均 / 最大',
-                    value: hr == null ? '--' : '${hr.average.round()} / ${hr.max.round()} bpm',
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 16),
-            _BreakdownTable(record: r),
-            const SizedBox(height: 24),
-            Text('推移', style: theme.textTheme.titleMedium),
-            const SizedBox(height: 4),
-            Text('横軸は記録を始めてからの時間（分）', style: theme.textTheme.bodySmall),
-            const SizedBox(height: 12),
-            if (route.isLoading)
-              const Center(child: CircularProgressIndicator())
-            else if (timeline == null || timeline.length < 2)
-              const Text('この記録には推移を出せるだけの経路が残っていません')
-            else ...[
-              _ChartSection(
-                title: 'ペース（/km）',
-                legend: [('ラン', runColor(context)), ('ウォーク', walkColor(context))],
-                child: _PaceChart(samples: timeline, maxMinutes: _minutes(r.endedAt.difference(r.startedAt))),
               ),
-              const SizedBox(height: 16),
-              _ChartSection(
-                title: '高度（m）',
-                child: elevation == null
-                    ? const Text('この記録には使える高度がありません。高度は今回の更新より後の記録から残ります')
-                    : _AltitudeChart(samples: timeline, maxMinutes: _minutes(r.endedAt.difference(r.startedAt))),
+              _Panel(
+                title: 'ラン／ウォーク別',
+                child: _BreakdownTable(record: r),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(4, 12, 4, 8),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('推移', style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600)),
+                    Text(
+                      '横軸は記録を始めてからの時間（分）',
+                      style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+                    ),
+                  ],
+                ),
+              ),
+              if (route.isLoading)
+                const Padding(
+                  padding: EdgeInsets.all(16),
+                  child: Center(child: CircularProgressIndicator()),
+                )
+              else if (timeline == null || timeline.length < 2)
+                const _Panel(child: Text('この記録には推移を出せるだけの経路が残っていません'))
+              else ...[
+                _Panel(
+                  title: 'ペース（/km）',
+                  legend: [('ラン', runColor(context)), ('ウォーク', walkColor(context))],
+                  child: _PaceChart(samples: timeline, maxMinutes: maxMinutes),
+                ),
+                _Panel(
+                  title: '高度（m）',
+                  child: elevation == null
+                      ? const Text('この記録には使える高度がありません。高度は今回の更新より後の記録から残ります')
+                      : _AltitudeChart(samples: timeline, maxMinutes: maxMinutes),
+                ),
+              ],
+              _Panel(
+                title: '心拍（bpm）',
+                child: switch (heartRate) {
+                  AsyncLoading() => const Center(child: CircularProgressIndicator()),
+                  _ when hrSamples == null => const Text('ヘルスケアから心拍を読めませんでした。ヘルスケアで Ayumi に心拍の読み取りを許可してください'),
+                  _ when hrSamples.isEmpty => const Text(
+                    'この時間帯の心拍はヘルスケアにありません。スマートウォッチの心拍がヘルスケアに届いたあと、右上の更新ボタンを押すか、'
+                    '画面を下に引くと読み直します。ヘルスケアで心拍の読み取りを許可していないときも表示されません',
+                  ),
+                  _ => _HeartRateChart(samples: hrSamples, start: r.startedAt, maxMinutes: maxMinutes),
+                },
               ),
             ],
-            const SizedBox(height: 16),
-            _ChartSection(
-              title: '心拍（bpm）',
-              child: switch (heartRate) {
-                AsyncLoading() => const Center(child: CircularProgressIndicator()),
-                _ when hrSamples == null => const Text('ヘルスケアから心拍を読めませんでした。ヘルスケアで Ayumi に心拍の読み取りを許可してください'),
-                _ when hrSamples.isEmpty => const Text(
-                  'この時間帯の心拍はヘルスケアにありません。スマートウォッチを着けて記録すると表示されます。ヘルスケアで心拍の読み取りを許可していないときも表示されません',
-                ),
-                _ => _HeartRateChart(
-                  samples: hrSamples,
-                  start: r.startedAt,
-                  maxMinutes: _minutes(r.endedAt.difference(r.startedAt)),
-                ),
-              },
-            ),
-          ],
+          ),
         ),
       ),
     );
@@ -201,34 +238,51 @@ class _BreakdownTable extends StatelessWidget {
   }
 }
 
-class _ChartSection extends StatelessWidget {
-  const _ChartSection({required this.title, required this.child, this.legend = const []});
+/// 詳細の 1 つのまとまり。まとまりごとに背景の濃さを変えて、どこからどこまでが同じ話かを分かるようにする。
+class _Panel extends StatelessWidget {
+  const _Panel({this.title, required this.child, this.legend = const []});
 
-  final String title;
+  final String? title;
   final Widget child;
   final List<(String, Color)> legend;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
+    return Card.filled(
+      margin: const EdgeInsets.only(bottom: 12),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(title, style: theme.textTheme.labelLarge),
-            const Spacer(),
-            for (final (label, color) in legend) ...[
-              Container(width: 10, height: 10, color: color.withValues(alpha: 0.25)),
-              const SizedBox(width: 4),
-              Text(label, style: theme.textTheme.labelSmall),
-              const SizedBox(width: 8),
+            if (title != null || legend.isNotEmpty) ...[
+              Row(
+                children: [
+                  if (title != null)
+                    Expanded(
+                      child: Text(title!, style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600)),
+                    )
+                  else
+                    const Spacer(),
+                  for (final (label, color) in legend) ...[
+                    Container(
+                      width: 14,
+                      height: 4,
+                      decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(2)),
+                    ),
+                    const SizedBox(width: 4),
+                    Text(label, style: theme.textTheme.labelMedium),
+                    const SizedBox(width: 10),
+                  ],
+                ],
+              ),
+              const SizedBox(height: 12),
             ],
+            child,
           ],
         ),
-        const SizedBox(height: 8),
-        child,
-      ],
+      ),
     );
   }
 }
@@ -236,9 +290,8 @@ class _ChartSection extends StatelessWidget {
 /// 経過（分）を横軸にした折れ線の共通の見た目。
 LineChartData _timelineChart(
   BuildContext context, {
-  required List<FlSpot> spots,
+  required List<(List<FlSpot>, Color)> series,
   required double maxMinutes,
-  required Color color,
   required Widget Function(double value) leftLabel,
   double? minY,
   double? maxY,
@@ -257,7 +310,7 @@ LineChartData _timelineChart(
     maxY: maxY,
     gridData: FlGridData(
       drawVerticalLine: false,
-      getDrawingHorizontalLine: (_) => FlLine(color: theme.dividerColor, strokeWidth: 0.5),
+      getDrawingHorizontalLine: (_) => FlLine(color: theme.colorScheme.outlineVariant, strokeWidth: 0.8),
     ),
     borderData: FlBorderData(show: false),
     lineTouchData: const LineTouchData(enabled: false),
@@ -287,7 +340,10 @@ LineChartData _timelineChart(
         ),
       ),
     ),
-    lineBarsData: [LineChartBarData(spots: spots, color: color, barWidth: 2, dotData: const FlDotData(show: false))],
+    lineBarsData: [
+      for (final (spots, color) in series)
+        LineChartBarData(spots: spots, color: color, barWidth: 2.5, dotData: const FlDotData(show: false)),
+    ],
   );
 }
 
@@ -311,7 +367,9 @@ List<FlSpot> _spots<T>(List<T> items, double? Function(T) y, double Function(T) 
   return spots;
 }
 
-/// ペースの推移。速いほど上に来るよう、ペースの符号を反転して描く。ランとウォークの区間を背景の色で示す。
+/// ペースの推移。速いほど上に来るよう、ペースの符号を反転して描く。
+/// 線そのものをラン／ウォークの色で塗り分け、区間の背景にも薄く同じ色を敷く。
+/// 背景の色だけでは、ラン／ウォークの境目が線のどこにあるかを読み取りにくかったため。
 class _PaceChart extends StatelessWidget {
   const _PaceChart({required this.samples, required this.maxMinutes});
 
@@ -322,23 +380,47 @@ class _PaceChart extends StatelessWidget {
   static const _slowestShown = 20 * 60.0;
   static const _fastestShown = 3 * 60.0;
 
+  double? _y(TimelineSample s) {
+    final speed = s.speedMps;
+    if (speed == null || s.state == MoveState.stopped) return null;
+    final pace = paceFromSpeed(speed);
+    if (pace == null) return null;
+    return -pace.clamp(_fastestShown, _slowestShown);
+  }
+
+  /// [state] の間だけを結んだ線。動きが変わった点は、変わる前の動きの線にも含めて、色の境目で線が途切れないようにする。
+  List<FlSpot> _seriesOf(MoveState? state) {
+    final spots = <FlSpot>[];
+    void cut() {
+      if (spots.isNotEmpty && spots.last != FlSpot.nullSpot) spots.add(FlSpot.nullSpot);
+    }
+
+    for (var i = 0; i < samples.length; i++) {
+      final s = samples[i];
+      final y = _y(s);
+      final prev = i > 0 ? samples[i - 1] : null;
+      final continuesFromState = prev != null && prev.state == state && prev.segment == s.segment && _y(prev) != null;
+      if (y == null || (s.state != state && !continuesFromState)) {
+        cut();
+        continue;
+      }
+      if (prev != null && prev.segment != s.segment) cut();
+      spots.add(FlSpot(_minutes(s.offset), y));
+    }
+    return spots;
+  }
+
   @override
   Widget build(BuildContext context) {
     final run = runColor(context);
     final walk = walkColor(context);
-    final spots = _spots<TimelineSample>(
-      samples,
-      (s) {
-        final speed = s.speedMps;
-        if (speed == null || s.state == MoveState.stopped) return null;
-        final pace = paceFromSpeed(speed);
-        if (pace == null) return null;
-        return -pace.clamp(_fastestShown, _slowestShown);
-      },
-      (s) => _minutes(s.offset),
-      (s) => s.segment,
-    );
-    final ys = spots.where((s) => s != FlSpot.nullSpot).map((s) => s.y);
+    final series = [
+      (_seriesOf(MoveState.run), run),
+      (_seriesOf(MoveState.walk), walk),
+      // 動きを決められなかった点（設定を読み込む前の古い記録など）は、どちらでもない色で描く。
+      (_seriesOf(null), Theme.of(context).colorScheme.onSurfaceVariant),
+    ];
+    final ys = [for (final s in samples) _y(s)].whereType<double>();
     final minY = ys.isEmpty ? -_slowestShown : (ys.reduce((a, b) => a < b ? a : b) - 30);
     final maxY = ys.isEmpty ? -_fastestShown : (ys.reduce((a, b) => a > b ? a : b) + 30);
     final bands = [
@@ -346,7 +428,7 @@ class _PaceChart extends StatelessWidget {
         VerticalRangeAnnotation(
           x1: _minutes(span.from),
           x2: _minutes(span.to),
-          color: (span.state == MoveState.run ? run : walk).withValues(alpha: 0.18),
+          color: (span.state == MoveState.run ? run : walk).withValues(alpha: 0.12),
         ),
     ];
     return SizedBox(
@@ -354,9 +436,8 @@ class _PaceChart extends StatelessWidget {
       child: LineChart(
         _timelineChart(
           context,
-          spots: spots,
+          series: series,
           maxMinutes: maxMinutes,
-          color: Theme.of(context).colorScheme.onSurface,
           minY: minY,
           maxY: maxY,
           bands: bands,
@@ -386,9 +467,8 @@ class _AltitudeChart extends StatelessWidget {
       child: LineChart(
         _timelineChart(
           context,
-          spots: spots,
+          series: [(spots, Colors.brown)],
           maxMinutes: maxMinutes,
-          color: Colors.brown,
           minY: lo - pad,
           maxY: hi + pad,
           leftLabel: (v) => Text('${v.round()}', style: Theme.of(context).textTheme.labelSmall),
@@ -415,9 +495,8 @@ class _HeartRateChart extends StatelessWidget {
       child: LineChart(
         _timelineChart(
           context,
-          spots: spots,
+          series: [(spots, Colors.red)],
           maxMinutes: maxMinutes,
-          color: Colors.red,
           minY: lo - 10,
           maxY: hi + 10,
           leftLabel: (v) => Text('${v.round()}', style: Theme.of(context).textTheme.labelSmall),
