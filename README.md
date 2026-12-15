@@ -86,6 +86,10 @@ flutter run
 | `lib/app/` | 記録中のワークアウトを動かす状態（Riverpod） |
 | `lib/ui/` | 画面 |
 
+### アプリのアイコン
+
+アイコンの絵は `assets/icon/` の SVG（背景と足あと）にある。絵を直したら `tool/generate_icons.sh` を実行して、iOS と Android の各サイズの画像を書き出し直す。実行には `rsvg-convert`（librsvg）と `magick`（ImageMagick）が要る。
+
 ### 実機で動かす前に必要な設定
 
 - **iOS**：Xcode で Runner の Signing & Capabilities に開発チームを設定する。HealthKit の entitlement は `ios/Runner/Runner.entitlements` に入れてあるので、Apple Developer 側の App ID でも HealthKit を有効にする

@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- 足あとは中心から半径約 313px（108dp 四方のうち直径 66dp）の円に収める。Android のアダプティブアイコンが切り抜かれても欠けないようにするため。tool/generate_icons.sh で書き出す -->
+  <defs>
+    <!-- 右足の靴底。つま先が上。幅 160・高さ 400 -->
+    <g id="sole">
+      <path d="M80 0 C140 0 168 58 164 132 C160 196 136 236 128 262 L36 262 C26 232 0 192 0 124 C0 52 28 0 80 0 Z"/>
+      <path d="M30 286 L130 286 C140 300 146 322 146 346 C146 382 118 404 80 404 C42 404 14 382 14 346 C14 322 20 300 30 286 Z"/>
+    </g>
+  </defs>
+  <!-- 左足（オレンジ）を左下、右足（青）を右上に置き、前へ歩み出す向きにする -->
+  <g fill="#FF9F43" transform="translate(300 400) rotate(-12) scale(-1 1) translate(-160 0)">
+    <use href="#sole"/>
+  </g>
+  <g fill="#6CB8F7" transform="translate(560 220) rotate(12)">
+    <use href="#sole"/>
+  </g>
+</svg>
